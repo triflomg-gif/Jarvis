@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+  <!-- Скачивание модели и (по желанию) облачный мозг Gemini -->
+  <uses-permission android:name="android.permission.INTERNET" />
+  <!-- Голосовые команды -->
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <!-- «Позвони маме» -->
+  <uses-permission android:name="android.permission.READ_CONTACTS" />
+  <uses-permission android:name="android.permission.CALL_PHONE" />
+  <!-- Будильник и таймер без лишних экранов -->
+  <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+
+  <uses-feature android:name="android.hardware.telephony" android:required="false" />
+  <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
+
+  <queries>
+    <!-- Чтобы агент видел установленные приложения и мог их открывать -->
+    <intent>
+      <action android:name="android.intent.action.MAIN" />
+      <category android:name="android.intent.category.LAUNCHER" />
+    </intent>
+    <!-- Распознавание речи и озвучка -->
+    <intent>
+      <action android:name="android.speech.RecognitionService" />
+    </intent>
+    <intent>
+      <action android:name="android.intent.action.TTS_SERVICE" />
+    </intent>
+  </queries>
+
+  <application
+    android:name=".JarvisApp"
+    android:allowBackup="false"
+    android:icon="@mipmap/ic_launcher"
+    android:roundIcon="@mipmap/ic_launcher"
+    android:label="@string/app_name"
+    android:supportsRtl="true"
+    android:theme="@style/Theme.Jarvis">
+
+    <!-- Нужны для работы ИИ на видеокарте телефона (как в эталоне Google) -->
+    <uses-native-library android:name="libvndksupport.so" android:required="false" />
+    <uses-native-library android:name="libOpenCL.so" android:required="false" />
+
+    <activity
+      android:name=".ui.MainActivity"
+      android:exported="true"
+      android:launchMode="singleTask"
+      android:windowSoftInputMode="adjustResize"
+      android:theme="@style/Theme.Jarvis">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+
+    <!-- «Руки» агента: видит экран и нажимает кнопки -->
+    <service
+      android:name=".agent.JarvisAccessibilityService"
+      android:exported="false"
+      android:label="@string/accessibility_label"
+      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+      <intent-filter>
+        <action android:name="android.accessibilityservice.AccessibilityService" />
+      </intent-filter>
+      <meta-data
+        android:name="android.accessibilityservice"
+        android:resource="@xml/accessibility_config" />
+    </service>
+  </application>
+</manifest>

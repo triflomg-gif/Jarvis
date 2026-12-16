@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">Джарвис</string>
+  <string name="accessibility_label">Джарвис — агент</string>
+  <string name="accessibility_description">Позволяет Джарвису видеть экран и нажимать кнопки в других приложениях по вашей голосовой команде. Перед оплатой, отправкой сообщений и удалением он всегда спрашивает подтверждение. Данные экрана обрабатываются на телефоне.</string>
+</resources>
