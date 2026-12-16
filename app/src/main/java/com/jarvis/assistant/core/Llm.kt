@@ -10,6 +10,11 @@ data class LlmRequest(
   val user: String,
   val maxOutputTokens: Int,
   val temperature: Double,
+  /**
+   * Подсказка мозгу для ускорения: "chat" — продолжение того же разговора (можно не пересчитывать историю),
+   * "agent" — одинаковая инструкция на каждом шаге (её можно посчитать один раз).
+   */
+  val session: String? = null,
 )
 
 /**
@@ -27,4 +32,5 @@ interface Llm {
   fun cancel()
 }
 
-class LlmException(message: String, cause: Throwable? = null) : Exception(message, cause)
+/** [offline] — нет связи с интернетом: можно переключиться на мозг в телефоне. */
+class LlmException(message: String, cause: Throwable? = null, val offline: Boolean = false) : Exception(message, cause)

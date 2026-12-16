@@ -104,6 +104,42 @@ class Settings(context: Context) {
       changed()
     }
 
+  /** MTP — ускоренная генерация на телефоне. */
+  var fastDecoding: Boolean
+    get() = prefs.getBoolean("fast_decoding", true)
+    set(v) {
+      prefs.edit().putBoolean("fast_decoding", v).apply()
+      changed()
+    }
+
+  /** Плавающая сфера поверх других приложений. */
+  var floatingBubble: Boolean
+    get() = prefs.getBoolean("bubble", true)
+    set(v) {
+      prefs.edit().putBoolean("bubble", v).apply()
+      changed()
+    }
+
+  var bubbleY: Int
+    get() = prefs.getInt("bubble_y", -1)
+    set(v) {
+      prefs.edit().putInt("bubble_y", v).apply()
+    }
+
+  var bubbleRight: Boolean
+    get() = prefs.getBoolean("bubble_right", true)
+    set(v) {
+      prefs.edit().putBoolean("bubble_right", v).apply()
+    }
+
+  /** После задачи вернуть туда, где был пользователь. */
+  var returnAfterTask: Boolean
+    get() = prefs.getBoolean("return_after", true)
+    set(v) {
+      prefs.edit().putBoolean("return_after", v).apply()
+      changed()
+    }
+
   var userName: String
     get() = prefs.getString("user_name", "") ?: ""
     set(v) {

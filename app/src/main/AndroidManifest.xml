@@ -54,6 +54,16 @@
       </intent-filter>
     </activity>
 
+    <!-- Мини-панель, которая открывается плавающей сферой поверх любого приложения -->
+    <activity
+      android:name=".ui.QuickActivity"
+      android:exported="false"
+      android:excludeFromRecents="true"
+      android:launchMode="singleTask"
+      android:taskAffinity="com.jarvis.assistant.panel"
+      android:theme="@style/Theme.Jarvis.Panel"
+      android:windowSoftInputMode="adjustResize" />
+
     <!-- «Руки» агента: видит экран и нажимает кнопки -->
     <service
       android:name=".agent.JarvisAccessibilityService"

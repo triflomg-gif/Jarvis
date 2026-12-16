@@ -22,7 +22,8 @@ import kotlinx.coroutines.withContext
 class CloudLlm(
   private val apiKey: String,
   private val model: String,
-  private val minIntervalMs: Long = 4_500,
+  /** Пауза между шагами агента: бесплатный уровень разрешает ~10–15 запросов в минуту. */
+  private val minIntervalMs: Long = 4_200,
 ) : Llm {
 
   override val title: String = "Gemini в облаке ($model)"
@@ -38,11 +39,13 @@ class CloudLlm(
       var attempt = 0
       while (true) {
         attempt++
-        val wait = lastCallAt + minIntervalMs - System.currentTimeMillis()
+        // Разговор не ждём, шаги агента — с паузой, чтобы не упереться в лимит.
+        val wait = if (request.session == "agent" || attempt > 1) lastCallAt + minIntervalMs - System.currentTimeMillis() else 0L
         if (wait > 0) delay(wait)
         if (cancelled) throw LlmException("Остановлено")
         lastCallAt = System.currentTimeMillis()
-        val (code, body) = withContext(Dispatchers.IO) { post(buildBody(request)) }
+        val stream = onPartial != null
+        val (code, body) = withContext(Dispatchers.IO) { post(buildBody(request), if (stream) onPartial else null) }
         if (cancelled) throw LlmException("Остановлено")
         if (code == 429 && attempt == 1) {
           // Лимит бесплатного уровня: подождём и попробуем ещё раз.
@@ -50,7 +53,7 @@ class CloudLlm(
           continue
         }
         if (code !in 200..299) throw LlmException(errorMessage(code, body))
-        val text = extractText(body)
+        val text = if (stream) body else extractText(body)
         onPartial?.invoke(text)
         return@withLock text
       }
@@ -90,9 +93,14 @@ class CloudLlm(
 
   private fun parts(text: String) = JsonArray().apply { add(JsonObject().apply { addProperty("text", text) }) }
 
-  private fun post(body: String): Pair<Int, String> {
+  /**
+   * Запрос к Gemini. Если передан [onStream] — ответ приходит по кусочкам (SSE) и сразу показывается;
+   * тогда возвращается уже склеенный текст.
+   */
+  private fun post(body: String, onStream: ((String) -> Unit)?): Pair<Int, String> {
+    val method = if (onStream != null) "streamGenerateContent?alt=sse" else "generateContent"
     val url =
-      URI.create("https://generativelanguage.googleapis.com/v1beta/models/${URLEncoder.encode(model, "UTF-8")}:generateContent")
+      URI.create("https://generativelanguage.googleapis.com/v1beta/models/${URLEncoder.encode(model, "UTF-8")}:$method")
         .toURL()
     val c = url.openConnection() as HttpURLConnection
     connection = c
@@ -105,12 +113,38 @@ class CloudLlm(
       c.setRequestProperty("x-goog-api-key", apiKey)
       c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
       val code = c.responseCode
+      if (code in 200..299 && onStream != null) {
+        val sb = StringBuilder()
+        c.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
+          while (true) {
+            if (cancelled) break
+            val line = reader.readLine() ?: break
+            if (!line.startsWith("data:")) continue
+            val json = line.removePrefix("data:").trim()
+            if (json.isEmpty() || json == "[DONE]") continue
+            val piece =
+              try {
+                extractText(json)
+              } catch (_: LlmException) {
+                ""
+              }
+            if (piece.isNotEmpty()) {
+              sb.append(piece)
+              onStream(sb.toString())
+            }
+          }
+        }
+        if (sb.isEmpty() && !cancelled) throw LlmException("Gemini вернул пустой ответ")
+        return code to sb.toString()
+      }
       val stream = if (code in 200..299) c.inputStream else c.errorStream
       val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
       return code to text
+    } catch (e: LlmException) {
+      throw e
     } catch (e: Exception) {
       if (cancelled) throw LlmException("Остановлено")
-      throw LlmException("Нет связи с Gemini: ${e.message}", e)
+      throw LlmException("Нет связи с Gemini: ${e.message}", e, offline = true)
     } finally {
       connection = null
       c.disconnect()

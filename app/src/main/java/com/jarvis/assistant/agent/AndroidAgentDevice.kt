@@ -114,13 +114,29 @@ class AndroidAgentDevice(private val svc: JarvisAccessibilityService) : AgentDev
     }
 
   override suspend fun waitForSettle() {
-    delay(450)
+    delay(250)
     val start = SystemClock.uptimeMillis()
-    while (SystemClock.uptimeMillis() - start < 3000) {
-      if (SystemClock.uptimeMillis() - svc.lastEventAt > 450) return
-      delay(120)
+    while (SystemClock.uptimeMillis() - start < 2500) {
+      if (SystemClock.uptimeMillis() - svc.lastEventAt > 320) return
+      delay(80)
     }
   }
+
+  override suspend fun currentPackage(): String? =
+    withContext(Dispatchers.Default) { pickRoot()?.packageName?.toString() }
+
+  override suspend fun returnTo(packageName: String): Boolean =
+    withContext(Dispatchers.Main) {
+      val intent = svc.packageManager.getLaunchIntentForPackage(packageName) ?: return@withContext false
+      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+      try {
+        delay(1200) // дать пользователю увидеть результат
+        svc.startActivity(intent)
+        true
+      } catch (_: Exception) {
+        false
+      }
+    }
 
   override suspend fun perform(action: AgentAction, screen: ScreenSnapshot): ActionOutcome =
     withContext(Dispatchers.Main) {

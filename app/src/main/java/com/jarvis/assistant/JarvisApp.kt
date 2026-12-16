@@ -9,6 +9,7 @@ import com.jarvis.assistant.core.ActionLog
 import com.jarvis.assistant.core.Assistant
 import com.jarvis.assistant.core.AssistantUi
 import com.jarvis.assistant.core.Mode
+import com.jarvis.assistant.core.Source
 import com.jarvis.assistant.data.Settings
 import com.jarvis.assistant.phone.AndroidPhoneActions
 import com.jarvis.assistant.voice.Speaker
@@ -68,6 +69,8 @@ class AppGraph(context: Context) {
       agentDevice = { JarvisAccessibilityService.instance?.device },
       agentUi = { JarvisAccessibilityService.instance?.agentUi },
       userName = { settings.userName },
+      ownPackage = context.packageName,
+      returnAfterTask = { settings.returnAfterTask },
     )
 
   init {
@@ -79,10 +82,10 @@ class AppGraph(context: Context) {
   }
 
   /** Отправить команду ассистенту (из текста или голоса). */
-  fun submit(text: String) {
+  fun submit(text: String, source: Source = Source.APP) {
     if (text.isBlank()) return
     speaker.stop()
-    scope.launch { assistant.handle(text) }
+    scope.launch { assistant.handle(text, source) }
   }
 }
 
@@ -100,7 +103,16 @@ class Feed(private val speaker: Speaker) : AssistantUi {
   val confirmRequest: StateFlow<ConfirmRequest?> = _confirm.asStateFlow()
 
   /** Виден ли сейчас экран приложения (тогда спрашиваем в нём, иначе — поверх всего). */
-  @Volatile var appVisible = false
+  private val _appVisible = MutableStateFlow(false)
+  val appVisibleFlow: StateFlow<Boolean> = _appVisible.asStateFlow()
+  var appVisible: Boolean
+    get() = _appVisible.value
+    set(v) {
+      _appVisible.value = v
+    }
+
+  /** Видна ли мини-панель поверх другого приложения. */
+  @Volatile var panelVisible = false
 
   override fun addUser(text: String) {
     val id = ids.incrementAndGet()
@@ -125,7 +137,7 @@ class Feed(private val speaker: Speaker) : AssistantUi {
 
   override suspend fun confirm(question: String): Boolean {
     val overlay = JarvisAccessibilityService.instance?.agentUi
-    if (!appVisible && overlay != null) return overlay.confirm(question)
+    if (!appVisible && !panelVisible && overlay != null) return overlay.confirm(question)
     val req = ConfirmRequest(question, CompletableDeferred())
     _confirm.value = req
     val answer = withTimeoutOrNull(90_000) { req.answer.await() } ?: false

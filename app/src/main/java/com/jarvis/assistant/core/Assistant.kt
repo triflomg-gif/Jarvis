@@ -21,6 +21,9 @@ interface PhoneActions {
 
 enum class Mode { IDLE, THINKING, ACTING }
 
+/** Откуда пришла команда: из окна Джарвиса или из плавающей сферы поверх другого приложения. */
+enum class Source { APP, OVERLAY }
+
 /** Экран приложения: лента сообщений, состояние сферы, озвучка, диалог подтверждения. */
 interface AssistantUi {
   fun addUser(text: String)
@@ -49,6 +52,10 @@ class Assistant(
   private val agentUi: () -> AgentUi?,
   private val userName: () -> String,
   private val now: () -> LocalDateTime = { LocalDateTime.now() },
+  /** Пакет самого Джарвиса — чтобы вернуться в него после задачи. */
+  private val ownPackage: String = "",
+  /** Возвращать ли пользователя туда, где он был, после задачи. */
+  private val returnAfterTask: () -> Boolean = { true },
 ) {
   private val busy = AtomicBoolean(false)
   private val chatHistory = ArrayList<Turn>()
@@ -65,7 +72,7 @@ class Assistant(
     currentLlm?.cancel()
   }
 
-  suspend fun handle(input: String) {
+  suspend fun handle(input: String, source: Source = Source.APP) {
     val text = input.trim()
     if (text.isEmpty()) return
     val quick = QuickCommands.parse(text)
@@ -92,21 +99,8 @@ class Assistant(
         return
       }
       currentLlm = llm
-      var route = Router.classify(text)
-      if (route == Route.UNSURE) {
-        ui.setMode(Mode.THINKING)
-        route =
-          try {
-            Router.parseLlmAnswer(
-              llm.generate(LlmRequest(Prompts.routerSystem, emptyList(), text, maxOutputTokens = 4, temperature = 0.0))
-            )
-          } catch (e: Exception) {
-            Route.CHAT
-          }
-      }
-      if (stopRequested) return
-      when (route) {
-        Route.TASK -> runAgent(text, llm)
+      when (Router.classify(text)) {
+        Route.TASK -> runAgent(text, llm, source)
         else -> chat(text, llm)
       }
     } catch (e: Exception) {
@@ -230,6 +224,7 @@ class Assistant(
         user = text,
         maxOutputTokens = 600,
         temperature = 0.7,
+        session = "chat",
       )
     val answer =
       try {
@@ -247,14 +242,15 @@ class Assistant(
     val shown = cleanForDisplay(answer).ifBlank { "…" }
     ui.updateAssistant(id, shown)
     chatHistory.add(Turn(true, text))
-    chatHistory.add(Turn(false, shown))
+    // Храним ответ ровно как его вернул мозг — так мозг узнаёт свой разговор и не пересчитывает его.
+    chatHistory.add(Turn(false, answer))
     while (chatHistory.size > 16) chatHistory.removeAt(0)
     if (!stopRequested) ui.speak(cleanForSpeech(shown))
   }
 
   // ---------- Агент ----------
 
-  private suspend fun runAgent(task: String, llm: Llm) {
+  private suspend fun runAgent(task: String, llm: Llm, source: Source) {
     val device = agentDevice()
     val aui = agentUi()
     if (device == null || aui == null) {
@@ -263,12 +259,21 @@ class Assistant(
     }
     ui.setMode(Mode.ACTING)
     reply("Выполняю: $task", speak = false)
-    // Начинаем с главного экрана, чтобы агент не нажимал кнопки в самом Джарвисе.
-    device.perform(AgentAction.Home(), ScreenSnapshot("", "", emptyList()))
+    // Куда вернуть пользователя после задачи.
+    val origin: String? =
+      if (source == Source.APP) ownPackage.ifBlank { null }
+      else device.currentPackage()?.takeIf { it != ownPackage }
+    if (source == Source.APP) {
+      // Из окна Джарвиса агент работать не может — сворачиваемся на главный экран.
+      device.perform(AgentAction.Home(), ScreenSnapshot("", "", emptyList()))
+    }
     val loop = AgentLoop(llm, device, aui, log)
     currentAgent = loop
     if (stopRequested) loop.stop()
     val result = loop.run(task)
+    if (origin != null && returnAfterTask() && shouldReturn(task, result.status, source)) {
+      device.returnTo(origin)
+    }
     val prefix =
       when (result.status) {
         AgentStatus.SUCCESS -> ""
@@ -277,6 +282,16 @@ class Assistant(
         else -> "Не получилось: "
       }
     reply(prefix + result.say)
+  }
+
+  /** «Открой ютуб…» — пользователь хочет остаться там; иначе возвращаем его обратно. */
+  private fun shouldReturn(task: String, status: AgentStatus, source: Source): Boolean {
+    val t = TextUtil.stripAddress(task)
+    val stayVerbs = listOf("открой", "запусти", "включи", "покажи", "найди в", "найди на", "посмотри", "зайди")
+    if (stayVerbs.any { t.startsWith(it) }) return false
+    // Из плавающей сферы при ошибке оставляем экран как есть — видно, где застряли.
+    if (source == Source.OVERLAY && status == AgentStatus.FAILED) return false
+    return true
   }
 
   // ---------- Вспомогательное ----------

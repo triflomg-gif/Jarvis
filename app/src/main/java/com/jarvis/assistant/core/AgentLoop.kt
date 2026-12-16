@@ -12,6 +12,12 @@ interface AgentDevice {
 
   /** Подождать, пока экран перестанет меняться после действия. */
   suspend fun waitForSettle()
+
+  /** Пакет приложения на экране сейчас (чтобы потом вернуть туда пользователя). */
+  suspend fun currentPackage(): String? = null
+
+  /** Вернуть пользователя в приложение, где он был. */
+  suspend fun returnTo(packageName: String): Boolean = false
 }
 
 data class ActionOutcome(val ok: Boolean, val message: String = "")
@@ -188,7 +194,7 @@ class AgentLoop(
   }
 
   private suspend fun askModel(prompt: String): ParseResult {
-    val req = LlmRequest(Prompts.agentSystem, emptyList(), prompt, maxOutputTokens = 160, temperature = 0.2)
+    val req = LlmRequest(Prompts.agentSystem, emptyList(), prompt, maxOutputTokens = 96, temperature = 0.2, session = "agent")
     val reply = llm.generate(req)
     val first = AgentActionParser.parse(reply)
     if (first is ParseResult.Ok || stopRequested) return first
@@ -198,7 +204,7 @@ class AgentLoop(
         Prompts.agentSystem,
         listOf(Turn(true, prompt), Turn(false, reply)),
         Prompts.agentFixJson,
-        maxOutputTokens = 160,
+        maxOutputTokens = 96,
         temperature = 0.1,
       )
     return AgentActionParser.parse(llm.generate(retry))

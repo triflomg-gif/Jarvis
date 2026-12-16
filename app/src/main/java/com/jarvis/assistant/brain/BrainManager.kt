@@ -37,7 +37,9 @@ class BrainManager(
 
   /** Загрузить модель заранее, чтобы первая команда не ждала. */
   fun preload() {
-    if (settings.brainMode == BrainMode.CLOUD || !models.isReady()) {
+    val cloudFirst = settings.brainMode == BrainMode.CLOUD ||
+      (settings.brainMode == BrainMode.AUTO && settings.geminiKey.isNotBlank())
+    if (cloudFirst || !models.isReady()) {
       refreshStatus()
       return
     }
@@ -48,7 +50,8 @@ class BrainManager(
     when (settings.brainMode) {
       BrainMode.LOCAL -> loadLocal()
       BrainMode.CLOUD -> cloud()
-      BrainMode.AUTO -> loadLocal() ?: cloud()
+      // Авто: есть ключ — быстрое облако (без интернета — телефон); нет ключа — телефон.
+      BrainMode.AUTO -> cloud()?.let { FallbackLlm(it) { loadLocal() } } ?: loadLocal()
     }
 
   override fun unavailableReason(): String =
@@ -87,7 +90,7 @@ class BrainManager(
           if (settings.useGpu && !settings.gpuCrashed) {
             settings.markGpuInit(true)
             try {
-              result = LocalLlm.load(path, cache, useGpu = true)
+              result = LocalLlm.load(path, cache, useGpu = true, fast = settings.fastDecoding)
             } catch (e: Throwable) {
               error = e.message
             } finally {
@@ -96,7 +99,7 @@ class BrainManager(
           }
           if (result == null) {
             try {
-              result = LocalLlm.load(path, cache, useGpu = false)
+              result = LocalLlm.load(path, cache, useGpu = false, fast = settings.fastDecoding)
             } catch (e: Throwable) {
               error = e.message
             }
@@ -131,11 +134,10 @@ class BrainManager(
     val l = local
     _status.value =
       when {
-        settings.brainMode != BrainMode.CLOUD && l != null -> BrainStatus("Gemma 4 · ${l.backendName}", ready = true, loading = false)
-        settings.brainMode == BrainMode.CLOUD && settings.geminiKey.isNotBlank() ->
-          BrainStatus("Gemini · облако", ready = true, loading = false)
-        settings.brainMode == BrainMode.AUTO && settings.geminiKey.isNotBlank() && !models.isReady() ->
-          BrainStatus("Gemini · облако", ready = true, loading = false)
+        settings.brainMode != BrainMode.LOCAL && settings.geminiKey.isNotBlank() ->
+          BrainStatus("Gemini · быстрый", ready = true, loading = false)
+        settings.brainMode != BrainMode.CLOUD && l != null ->
+          BrainStatus("Gemma 4 · ${l.backendName}${if (l.fastDecoding) "+" else ""}", ready = true, loading = false)
         lastError != null -> BrainStatus("Мозг: ошибка", ready = false, loading = false)
         models.isReady() && settings.brainMode != BrainMode.CLOUD ->
           BrainStatus("Модель готова", ready = true, loading = false)

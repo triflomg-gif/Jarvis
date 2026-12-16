@@ -83,6 +83,9 @@ fun SetupScreen(
   val speakReplies = remember(settingsVersion) { s.speakReplies }
   val listenOnOpen = remember(settingsVersion) { s.listenOnOpen }
   val preload = remember(settingsVersion) { s.preloadModel }
+  val fastDecoding = remember(settingsVersion) { s.fastDecoding }
+  val bubbleOn = remember(settingsVersion) { s.floatingBubble }
+  val returnAfter = remember(settingsVersion) { s.returnAfterTask }
   val modelState by g.models.state.collectAsState()
   val brain by g.brain.status.collectAsState()
   val agentOn by JarvisAccessibilityService.connected.collectAsState()
@@ -161,9 +164,9 @@ fun SetupScreen(
 
       Spacer(Modifier.height(8.dp))
       Text("Режим мозга", color = JColors.Text, fontSize = 15.sp)
-      ModeRow("Авто: телефон, а если нельзя — облако", brainMode == BrainMode.AUTO) { s.brainMode = BrainMode.AUTO; g.brain.refreshStatus() }
-      ModeRow("Только телефон (офлайн, приватно)", brainMode == BrainMode.LOCAL) { s.brainMode = BrainMode.LOCAL; g.brain.refreshStatus() }
-      ModeRow("Только облако Gemini (для слабых телефонов)", brainMode == BrainMode.CLOUD) { s.brainMode = BrainMode.CLOUD; g.brain.refreshStatus() }
+      ModeRow("Авто: быстрый Gemini, без интернета — телефон", brainMode == BrainMode.AUTO) { s.brainMode = BrainMode.AUTO; g.brain.refreshStatus() }
+      ModeRow("Только телефон (офлайн, приватно, медленнее)", brainMode == BrainMode.LOCAL) { s.brainMode = BrainMode.LOCAL; g.brain.refreshStatus() }
+      ModeRow("Только облако Gemini", brainMode == BrainMode.CLOUD) { s.brainMode = BrainMode.CLOUD; g.brain.refreshStatus() }
 
       ToggleRow(
         "Ускорение видеокартой (GPU)",
@@ -174,11 +177,17 @@ fun SetupScreen(
         s.useGpu = it
         g.brain.unload()
       }
+      ToggleRow("Ускоренная генерация (MTP)", "Gemma пишет ответ быстрее. Если начнёт глючить — выключи.", fastDecoding) {
+        s.fastDecoding = it
+        g.brain.unload()
+      }
 
       Spacer(Modifier.height(8.dp))
-      Text("Облачный мозг Gemini (необязательно)", color = JColors.Text, fontSize = 15.sp)
+      Text("⚡ Ускорить в 5–10 раз: бесплатный ключ Gemini", color = JColors.Amber, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
       Text(
-        "Бесплатный ключ без карты: aistudio.google.com → Get API key. На бесплатном ключе Google может использовать запросы для улучшения своих моделей.",
+        "Ключ без карты и оплаты: aistudio.google.com → Get API key → скопируй и вставь ниже. " +
+          "Ответы станут почти мгновенными, а без интернета Джарвис сам перейдёт на мозг в телефоне. " +
+          "На бесплатном ключе Google может использовать запросы для улучшения своих моделей.",
         color = JColors.TextDim,
         fontSize = 12.sp,
       )
@@ -233,8 +242,22 @@ fun SetupScreen(
       else Button(onClick = onRequestContacts, colors = ButtonDefaults.buttonColors(containerColor = JColors.Violet)) { Text("Разрешить") }
     }
 
-    // 5. Голос и прочее
-    Section("5. Голос и характер", ok = true) {
+    // 5. Работа поверх приложений
+    Section("5. Поверх других приложений", ok = bubbleOn && agentOn) {
+      ToggleRow(
+        "Плавающая сфера",
+        "Маленькая сфера на краю экрана: нажал — и говоришь задачу, не открывая Джарвиса. Двигается пальцем. Нужен включённый агент (пункт 2).",
+        bubbleOn,
+      ) { s.floatingBubble = it }
+      ToggleRow(
+        "Возвращать обратно после задачи",
+        "Например, отправил сообщение в Telegram — и снова там, где был.",
+        returnAfter,
+      ) { s.returnAfterTask = it }
+    }
+
+    // 6. Голос и прочее
+    Section("6. Голос и характер", ok = true) {
       ToggleRow("Озвучивать ответы", null, speakReplies) { s.speakReplies = it }
       ToggleRow("Слушать сразу при открытии", "Открыл приложение — и сразу говоришь команду.", listenOnOpen) { s.listenOnOpen = it }
       ToggleRow("Загружать мозг при открытии", "Первая команда будет быстрее, но занимает память.", preload) { s.preloadModel = it }
