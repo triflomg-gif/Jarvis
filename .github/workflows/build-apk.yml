@@ -30,7 +30,10 @@ jobs:
 
       - name: Ошибки сборки
         if: failure()
-        run: grep -E "^e: |error:|FAILURE|What went wrong" -A6 build.log | head -150 || true
+        run: |
+          grep -E "^e: |error:|FAILURE|What went wrong" -A6 build.log | head -60 > errors.txt || true
+          # Каждую строку — в аннотацию, чтобы ошибки были видны без входа в GitHub.
+          while IFS= read -r line; do echo "::error::$line"; done < errors.txt
 
       - name: Переименовать APK
         run: cp app/build/outputs/apk/debug/app-debug.apk Jarvis.apk
